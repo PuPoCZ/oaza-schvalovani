@@ -68,7 +68,7 @@ main { max-width: 1400px; margin: 0 auto; padding: 14px 20px 60px; }
 .sum.bad b { color: var(--bad); }
 .sum.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 
-.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .col { background: var(--line-soft); border-radius: 12px; padding: 10px; min-height: 120px; }
 .col h2 { font-size: 14px; margin: 2px 4px 10px; display: flex; justify-content: space-between; color: var(--muted); }
 .col.drop { outline: 2px dashed var(--accent); }
@@ -117,6 +117,15 @@ table.list tr.grp td { background: var(--bg); font-weight: 600; cursor: default;
 .states { display: flex; gap: 6px; flex-wrap: wrap; }
 .states button.on { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
 .states button.on.hotovo { background: var(--ok); border-color: var(--ok); }
+.states button.on.vyjadreno { background: #5b4b8a; border-color: #5b4b8a; }
+.tag.vyj { background: #ece8f6; color: #5b4b8a; }
+.koms { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.koms li { background: var(--bg); border-radius: 8px; padding: 8px 12px; }
+.koms .kh { font-size: 12.5px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.koms .kh b { color: var(--ink); }
+.koms .kx { white-space: pre-wrap; margin-top: 2px; }
+.addkom { display: grid; gap: 6px; }
+.addkom textarea { min-height: 60px; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .fields label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -175,7 +184,9 @@ table.list tr.grp td { background: var(--bg); font-weight: 600; cursor: default;
 const FIREBASE = {"apiKey": "AIzaSyDowhduH6_0zkbfVn_VDKVS3Ztz6XJqjto", "authDomain": "oaza-luzka.firebaseapp.com", "projectId": "oaza-luzka", "storageBucket": "oaza-luzka.firebasestorage.app", "messagingSenderId": "780576871450", "appId": "1:780576871450:web:d68c472bb326e29889ada3"};
 const ROOT = 'oaza_inspekce';
 const LS = { key: 'oaza-insp-klic', demo: 'oaza-insp-demo', me: 'oaza-insp-kdo', user: 'oaza-insp-u', view: 'oaza-insp-pohled', flt: 'oaza-insp-filtr' };
-const STAVY = [['novy', 'K řešení'], ['resi', 'Řeší se'], ['hotovo', 'Hotovo']];
+const STAVY = [['novy', 'K řešení'], ['resi', 'Řeší se'], ['hotovo', 'Hotovo'], ['vyjadreno', 'Vyjádřeno']];
+// Hotovo i Vyjádřeno = splněno. Do Vyjádřeno přesouvá jen Jarda (ticket je zahrnutý ve vyjádření pro MPSV).
+const isDone = s => s === 'hotovo' || s === 'vyjadreno';
 const LHUTY_LIST = [['hned', 'Hned'], ['30', '30 dní'], ['60', '60 dní'], ['120', '120 dní'], ['bez', 'Bez lhůty']];
 const LHUTY = Object.fromEntries(LHUTY_LIST);
 // Osobní odkazy: #k=KLÍČ&u=jarda|jitka|dasa|bara|verca. Správa (nastavení, import, odkazy) jen v Jardově odkazu.
@@ -187,13 +198,13 @@ const P = {
   verca: { n: 'Verča', v: 'Verčo', r: 'lékařka' },
 };
 const KDO = Object.values(P).map(p => p.n);
-const TICKET_KEYS = ['t', 'o', 'zj', 'p', 'l', 'prest', 'z', 'd', 'cit', 'k', 'dok', 'stav', 'kdo', 'pozn', 'termin', 'spl', 'hist', 'upr'];
+const TICKET_KEYS = ['t', 'o', 'zj', 'p', 'l', 'prest', 'z', 'd', 'cit', 'k', 'dok', 'stav', 'kdo', 'pozn', 'kom', 'termin', 'spl', 'vyj', 'hist', 'upr'];
 const ZAV = [['vysoka', 'Vysoká'], ['stredni', 'Střední'], ['nizka', 'Nízká']];
 const ZAVN = Object.fromEntries(ZAV), ZORD = { vysoka: 0, stredni: 1, nizka: 2 };
 const zTag = x => x.z && x.z !== 'stredni' ? `<span class="tag z-${x.z}" title="Závažnost">${x.z === 'vysoka' ? 'vysoká závažnost' : 'nízká závažnost'}</span>` : '';
 const todayIso = () => ymd(new Date());
 // Při přesunu do Hotovo se doplní datum plnění, při návratu se smaže.
-const setStav = (c, s) => { if (s === 'hotovo' && c.stav !== 'hotovo' && !c.spl) c.spl = todayIso(); if (s !== 'hotovo') c.spl = ''; c.stav = s; };
+const setStav = (c, s) => { if (isDone(s) && !c.spl) c.spl = todayIso(); if (!isDone(s)) c.spl = ''; c.stav = s; };
 
 const S = { t: {}, cfg: { doruceno: '2026-12-01' }, ready: false, view: 'board', flt: { p: '', o: '', kdo: '', z: '', q: '', x: '' } };
 let api = null;
@@ -227,7 +238,7 @@ const daysTo = d => { const t = new Date(); t.setHours(0, 0, 0, 0); return Math.
 function dueTag(x) {
   const d = due(x);
   if (!d) return '<span class="tag due">bez lhůty</span>';
-  if (x.stav === 'hotovo') return `<span class="tag ok">do ${fmt(d)}</span>`;
+  if (isDone(x.stav)) return `<span class="tag ok">do ${fmt(d)}</span>`;
   const n = daysTo(d), cls = n < 0 ? 'late' : n <= 10 ? 'soon' : '';
   const txt = n < 0 ? `${-n} d po lhůtě` : n === 0 ? 'dnes' : `za ${n} d`;
   return `<span class="tag due ${cls}" title="Lhůta ${fmt(d)}">${fmt(d)} · ${txt}</span>`;
@@ -244,13 +255,13 @@ function passes(x, skip) {
   if (f.o && x.o !== f.o) return false;
   if (f.z && (x.z || 'stredni') !== f.z) return false;
   if (f.kdo && (f.kdo === '—' ? x.kdo : !kdoList(x.kdo).includes(f.kdo))) return false;
-  if (f.x === 'late' && !(x.stav !== 'hotovo' && due(x) && daysTo(due(x)) < 0)) return false;
-  if (f.x === 'soon' && !(x.stav !== 'hotovo' && due(x) && daysTo(due(x)) >= 0 && daysTo(due(x)) <= 14)) return false;
-  if (f.x === 'prest' && !(x.prest && x.stav !== 'hotovo')) return false;
-  if (f.x === 'nikdo' && !(!x.kdo && x.stav !== 'hotovo')) return false;
+  if (f.x === 'late' && !(!isDone(x.stav) && due(x) && daysTo(due(x)) < 0)) return false;
+  if (f.x === 'soon' && !(!isDone(x.stav) && due(x) && daysTo(due(x)) >= 0 && daysTo(due(x)) <= 14)) return false;
+  if (f.x === 'prest' && !(x.prest && !isDone(x.stav))) return false;
+  if (f.x === 'nikdo' && !(!x.kdo && !isDone(x.stav))) return false;
   if (f.q) {
     const q = f.q.toLowerCase();
-    const hay = [x.id, x.t, x.d, x.zj, x.o, x.kdo, x.pozn, ...(x.k || []).map(s => s.t)].join(' ').toLowerCase();
+    const hay = [x.id, x.t, x.d, x.zj, x.o, x.kdo, x.pozn, x.vyj, ...(x.kom || []).map(c => c.x), ...(x.k || []).map(s => s.t)].join(' ').toLowerCase();
     if (!hay.includes(q)) return false;
   }
   return true;
@@ -261,7 +272,7 @@ const saveFlt = () => ls.set(LS.flt, JSON.stringify(S.flt));
 function render() {
   if (!S.ready) return;
   const all = list();
-  const done = all.filter(x => x.stav === 'hotovo').length;
+  const done = all.filter(x => isDone(x.stav)).length;
   $('#prog').innerHTML = all.length ? `<div class="bar"><i style="width:${Math.round(done / all.length * 100)}%"></i></div>${done} z ${all.length} hotovo` : '';
   $('#btn-set').hidden = !isAdmin();
   const u = P[ls.get(LS.user)];
@@ -272,7 +283,7 @@ function render() {
     m.innerHTML = `<div class="empty"><h2>Zatím žádné tickety</h2>${isAdmin() ? '<p class="muted">Nahrajte soubor s tickety (JSON) ze složky Inspekce MPSV 2026.</p><button class="primary" data-act="import">Nahrát tickety ze souboru</button>' : ''}</div>`;
     renderDetail(); return;
   }
-  const open = all.filter(x => x.stav !== 'hotovo');
+  const open = all.filter(x => !isDone(x.stav));
   const late = open.filter(x => due(x) && daysTo(due(x)) < 0).length;
   const soon = open.filter(x => due(x) && daysTo(due(x)) >= 0 && daysTo(due(x)) <= 14).length;
   const prest = open.filter(x => x.prest).length, nikdo = open.filter(x => !x.kdo).length;
@@ -310,7 +321,7 @@ function card(x) {
   return `<a class="card p-${x.p}" href="#t/${x.id}" draggable="true" data-id="${x.id}">
     <div class="row1"><span class="id">${x.id}</span><span>${esc(x.o)}</span><span class="spacer"></span>${x.zj ? `<span>ZJ ${esc(x.zj)}</span>` : ''}</div>
     <div class="t">${esc(x.t)}</div>
-    <div class="row2">${dueTag(x)}${zTag(x)}${x.kdo ? `<span class="tag who">${esc(x.kdo)}</span>` : ''}${x.prest ? '<span class="tag prest" title="Riziko přestupku">přestupek</span>' : ''}${n ? `<span class="muted">${d}/${n}</span>` : ''}</div>
+    <div class="row2">${dueTag(x)}${zTag(x)}${x.stav === 'vyjadreno' && x.vyj ? `<span class="tag vyj">${esc(x.vyj)}</span>` : ''}${(x.kom || []).length ? `<span class="muted" title="Komentáře">💬 ${x.kom.length}</span>` : ''}${x.kdo ? `<span class="tag who">${esc(x.kdo)}</span>` : ''}${x.prest ? '<span class="tag prest" title="Riziko přestupku">přestupek</span>' : ''}${n ? `<span class="muted">${d}/${n}</span>` : ''}</div>
     ${n ? `<div class="mini"><i style="width:${Math.round(d / n * 100)}%"></i></div>` : ''}
   </a>`;
 }
@@ -347,7 +358,8 @@ function renderDetail() {
   box.innerHTML = `<div class="overlay" data-close="1"><div class="panel" role="dialog" aria-label="${esc(x.t)}">
     <div class="head"><div style="flex:1"><div class="muted"><span class="id" style="font-family:var(--f-mono);color:var(--accent)">${x.id}</span> · ${esc(x.o)}${x.zj ? ` · ZJ ${esc(x.zj)}` : ''}</div><h2>${esc(x.t)}</h2></div><button class="ghost" data-close="1" aria-label="Zavřít">✕</button></div>
     <div class="meta">${dueTag(x)}${zTag(x)}<span class="tag">${LHUTY[x.p] || ''}</span>${x.prest ? '<span class="tag prest">riziko přestupku</span>' : ''}</div>
-    <div class="states">${STAVY.map(([s, n]) => `<button class="${(x.stav || 'novy') === s ? 'on ' + s : ''}" data-stav="${s}">${n}</button>`).join('')}</div>
+    <div class="states">${STAVY.map(([s, n]) => `<button class="${(x.stav || 'novy') === s ? 'on ' + s : ''}" data-stav="${s}" ${(s === 'vyjadreno' || x.stav === 'vyjadreno') && !isAdmin() ? 'disabled title="Přesouvá Jarda"' : ''}>${n}</button>`).join('')}</div>
+    ${x.stav === 'vyjadreno' || (isAdmin() && x.vyj) ? `<label class="vyjl" style="display:block;margin-top:10px">Ve vyjádření${isAdmin() ? `<input id="d-vyj" value="${esc(x.vyj || '')}" placeholder="např. 1. vyjádření, 20. 1. 2027">` : `: <b>${esc(x.vyj || '')}</b>`}</label>` : ''}
     <h3>Co inspekce zjistila</h3><div class="box">${esc(x.d)}</div>
     ${x.cit ? `<details class="cit"><summary>Text z protokolu</summary><div class="box">${esc(x.cit)}</div></details>` : ''}
     <h3>Kroky</h3>
@@ -361,7 +373,10 @@ function renderDetail() {
       <label>Datum plnění<input type="date" id="d-spl" value="${esc(x.spl || '')}"></label>
     </div>
     <h3>Doklad pro zprávu o plnění</h3><div class="box">${esc(x.dok || '')}</div>
-    <h3>Poznámky</h3><textarea id="d-pozn" placeholder="Co je hotovo, kde je doklad, co brzdí">${esc(x.pozn || '')}</textarea>
+    <h3>Komentáře</h3>
+    ${x.pozn ? `<div class="box" style="margin-bottom:8px"><span class="muted">Dřívější poznámka:</span> ${esc(x.pozn)}</div>` : ''}
+    <ul class="koms">${(x.kom || []).map((c, i) => `<li><div class="kh"><b>${esc(c.kdo || '?')}</b><span>${new Date(c.t).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span><span class="spacer" style="flex:1"></span>${isAdmin() || c.kdo === me() ? `<button class="ghost del" data-delkom="${i}" title="Smazat komentář">×</button>` : ''}</div><div class="kx">${esc(c.x)}</div></li>`).join('')}</ul>
+    <form class="addkom" id="addkom"><textarea id="newkom" placeholder="Napište komentář (co je hotovo, kde je doklad, co brzdí)"></textarea><div><button class="primary">Přidat komentář</button></div></form>
     ${(x.hist || []).length ? `<h3>Historie</h3><ul class="hist">${[...x.hist].reverse().slice(0, 30).map(h => `<li>${new Date(h.t).toLocaleString('cs-CZ')} · ${esc(h.kdo || '')} · ${esc(h.co)}</li>`).join('')}</ul>` : ''}
   </div></div>`;
   if (focus && $('#' + focus)) $('#' + focus).focus();
@@ -405,7 +420,8 @@ document.addEventListener('click', async e => {
   if (b.dataset.p !== undefined) { S.flt.p = b.dataset.p; saveFlt(); render(); return; }
   if (b.dataset.x !== undefined) { S.flt.x = S.flt.x === b.dataset.x ? '' : b.dataset.x; saveFlt(); render(); return; }
   if (b.dataset.view) { S.view = b.dataset.view; ls.set(LS.view, S.view); render(); return; }
-  if (b.dataset.stav) { const id = openId(), s = b.dataset.stav; const name = Object.fromEntries(STAVY)[s]; await change(id, c => { setStav(c, s); }, `stav: ${name}`); return; }
+  if (b.dataset.stav) { const id = openId(), s = b.dataset.stav; if (!isAdmin() && (s === 'vyjadreno' || S.t[id]?.stav === 'vyjadreno')) return; const name = Object.fromEntries(STAVY)[s]; await change(id, c => { setStav(c, s); }, `stav: ${name}`); return; }
+  if (b.dataset.delkom !== undefined) { const id = openId(), i = +b.dataset.delkom; if (!window.confirm('Smazat komentář?')) return; await change(id, c => { c.kom.splice(i, 1); }, 'smazán komentář'); return; }
   if (b.dataset.delstep !== undefined) { const id = openId(), i = +b.dataset.delstep; const t = S.t[id].k[i]?.t; if (!confirmDel(t)) return; await change(id, c => { c.k.splice(i, 1); }, `smazán krok: ${t}`); return; }
   if (b.dataset.act === 'import') { $('#file').click(); return; }
   if (b.dataset.act === 'export') { exportJson(); return; }
@@ -422,8 +438,8 @@ document.addEventListener('change', async e => {
   if (el.id === 'd-kdo') { const v = el.value.trim(); await change(id, c => { c.kdo = v; }, `odpovídá: ${v || 'nikdo'}`); return; }
   if (el.id === 'd-termin') { const v = el.value; await change(id, c => { c.termin = v; }, `termín: ${v ? fmt(parse(v)) : 'podle protokolu'}`); return; }
   if (el.id === 'd-z') { const v = el.value; await change(id, c => { c.z = v; }, `závažnost: ${ZAVN[v]}`); return; }
-  if (el.id === 'd-spl') { const v = el.value; await change(id, c => { c.spl = v; if (v && c.stav !== 'hotovo') c.stav = 'hotovo'; }, `datum plnění: ${v ? fmt(parse(v)) : 'smazáno'}`); return; }
-  if (el.id === 'd-pozn') { const v = el.value; await change(id, c => { c.pozn = v; }, 'upravena poznámka'); return; }
+  if (el.id === 'd-spl') { const v = el.value; await change(id, c => { c.spl = v; if (v && !isDone(c.stav)) c.stav = 'hotovo'; }, `datum plnění: ${v ? fmt(parse(v)) : 'smazáno'}`); return; }
+  if (el.id === 'd-vyj') { const v = el.value.trim(); await change(id, c => { c.vyj = v; }, `ve vyjádření: ${v || 'nic'}`); return; }
   if (el.id === 's-dor') { const v = el.value; try { await api.cfg({ doruceno: v }); toast('Uloženo'); } catch (err) { toast('Uložení se nepovedlo'); } return; }
   if (el.id === 's-me') { ls.set(LS.me, el.value.trim() || null); toast('Uloženo'); return; }
   if (el.id === 'f-o') { S.flt.o = el.value; saveFlt(); render(); return; }
@@ -435,6 +451,13 @@ document.addEventListener('input', e => {
   if (e.target.id === 'f-q') { S.flt.q = e.target.value; saveFlt(); clearTimeout(S.qh); S.qh = setTimeout(() => { const pos = e.target.selectionStart; render(); const q = $('#f-q'); q.focus(); q.setSelectionRange(pos, pos); }, 200); }
 });
 document.addEventListener('submit', async e => {
+  if (e.target.id === 'addkom') {
+    e.preventDefault();
+    const v = $('#newkom').value.trim(), id = openId();
+    if (!v) return;
+    await change(id, c => { c.kom = [...(c.kom || []), { t: nowIso(), kdo: me(), x: v.slice(0, 2000) }].slice(-200); }, 'komentář');
+    return;
+  }
   if (e.target.id !== 'addstep') return;
   e.preventDefault();
   const v = $('#newstep').value.trim(), id = openId();
@@ -451,6 +474,7 @@ document.addEventListener('drop', async e => {
   const col = e.target.closest?.('.col'); if (!col) return;
   e.preventDefault(); col.classList.remove('drop');
   const id = e.dataTransfer.getData('text/plain'), s = col.dataset.col;
+  if (!isAdmin() && (s === 'vyjadreno' || S.t[id]?.stav === 'vyjadreno')) { toast('Do sloupce Vyjádřeno přesouvá Jarda'); return; }
   if (S.t[id] && (S.t[id].stav || 'novy') !== s) await change(id, c => { setStav(c, s); }, `stav: ${Object.fromEntries(STAVY)[s]}`);
 });
 $('#btn-set').addEventListener('click', () => { location.hash = 'nastaveni'; });
@@ -464,7 +488,7 @@ document.addEventListener('click', async e => {
 function cleanTicket(x) {
   const k = (x.k || []).map(s => typeof s === 'string' ? { t: s, h: false } : { t: String(s.t || ''), h: !!s.h, ...(s.kdo ? { kdo: s.kdo } : {}), ...(s.kdy ? { kdy: s.kdy } : {}) });
   return { t: String(x.t || ''), o: String(x.o || ''), zj: String(x.zj || ''), p: String(x.p || 'bez'), l: String(x.l || 'bez'), prest: !!x.prest,
-    z: ZAVN[x.z] ? x.z : 'stredni', d: String(x.d || ''), cit: String(x.cit || ''), k, dok: String(x.dok || ''), stav: x.stav || 'novy', kdo: String(x.kdo || ''), pozn: String(x.pozn || ''),
+    z: ZAVN[x.z] ? x.z : 'stredni', d: String(x.d || ''), cit: String(x.cit || ''), k, dok: String(x.dok || ''), stav: x.stav || 'novy', kdo: String(x.kdo || ''), pozn: String(x.pozn || ''), kom: Array.isArray(x.kom) ? x.kom : [], vyj: String(x.vyj || ''),
     termin: String(x.termin || ''), spl: String(x.spl || ''), hist: Array.isArray(x.hist) ? x.hist : [], upr: nowIso() };
 }
 async function importFile(f) {
