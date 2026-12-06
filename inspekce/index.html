@@ -40,6 +40,11 @@ header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
 header.top h1 { font-size: 16px; margin: 0; font-weight: 600; }
 .spacer { flex: 1; }
 .status { font-size: 12.5px; color: var(--muted); }
+.me-name { font-size: 13.5px; color: var(--muted); }
+.me-name b { color: var(--ink); }
+.links { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.links li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.links li span { flex: 1; }
 .status.err { color: var(--bad); font-weight: 600; }
 .prog { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .bar { width: 140px; height: 8px; background: var(--line-soft); border-radius: 99px; overflow: hidden; }
@@ -85,6 +90,11 @@ main { max-width: 1400px; margin: 0 auto; padding: 14px 20px 60px; }
 .tag.due.late { background: var(--bad-soft); color: var(--bad); font-weight: 600; }
 .tag.prest { background: var(--bad-soft); color: var(--bad); }
 .tag.ok { background: var(--ok-soft); color: var(--ok); }
+.tag.z-vysoka { background: var(--bad); color: #fff; font-weight: 600; }
+.tag.z-nizka { background: transparent; border: 1px solid var(--line); }
+details.cit { margin-top: 8px; }
+details.cit summary { cursor: pointer; font-size: 13.5px; color: var(--accent); font-weight: 600; }
+details.cit .box { white-space: pre-wrap; font-size: 13.5px; line-height: 1.5; margin-top: 8px; max-height: 60vh; overflow: auto; }
 .mini { height: 4px; background: var(--line-soft); border-radius: 9px; overflow: hidden; margin-top: 7px; }
 .mini i { display: block; height: 100%; background: var(--ok); }
 
@@ -144,6 +154,7 @@ table.list tr.grp td { background: var(--bg); font-weight: 600; cursor: default;
   <div class="prog" id="prog"></div>
   <span class="spacer"></span>
   <span class="status" id="status"></span>
+  <span class="me-name" id="me" hidden></span>
   <button type="button" class="ghost" id="btn-set" hidden>Nastavení</button>
 </header>
 
@@ -163,14 +174,28 @@ table.list tr.grp td { background: var(--bg); font-weight: 600; cursor: default;
 <script type="module">
 const FIREBASE = {"apiKey": "AIzaSyDowhduH6_0zkbfVn_VDKVS3Ztz6XJqjto", "authDomain": "oaza-luzka.firebaseapp.com", "projectId": "oaza-luzka", "storageBucket": "oaza-luzka.firebasestorage.app", "messagingSenderId": "780576871450", "appId": "1:780576871450:web:d68c472bb326e29889ada3"};
 const ROOT = 'oaza_inspekce';
-const LS = { key: 'oaza-insp-klic', demo: 'oaza-insp-demo', me: 'oaza-insp-kdo', view: 'oaza-insp-pohled', flt: 'oaza-insp-filtr' };
+const LS = { key: 'oaza-insp-klic', demo: 'oaza-insp-demo', me: 'oaza-insp-kdo', user: 'oaza-insp-u', view: 'oaza-insp-pohled', flt: 'oaza-insp-filtr' };
 const STAVY = [['novy', 'K řešení'], ['resi', 'Řeší se'], ['hotovo', 'Hotovo']];
 const LHUTY_LIST = [['hned', 'Hned'], ['30', '30 dní'], ['60', '60 dní'], ['120', '120 dní'], ['bez', 'Bez lhůty']];
 const LHUTY = Object.fromEntries(LHUTY_LIST);
-const KDO = ['Ředitelka', 'Jarda', 'Sociální pracovnice', 'Vrchní sestra', 'Personalista', 'Klíčoví pracovníci', 'Údržba'];
-const TICKET_KEYS = ['t', 'o', 'zj', 'p', 'l', 'prest', 'd', 'k', 'dok', 'stav', 'kdo', 'pozn', 'termin', 'hist', 'upr'];
+// Osobní odkazy: #k=KLÍČ&u=jitka|helca|dasa|bara|jarda
+const P = {
+  jitka: { n: 'Jitka', v: 'Jitko', r: 'ředitelka' },
+  helca: { n: 'Helča', v: 'Helčo', r: 'vrchní sestra' },
+  dasa: { n: 'Dáša', v: 'Dášo', r: 'sociální pracovnice' },
+  bara: { n: 'Bára', v: 'Báro', r: 'provozní' },
+  jarda: { n: 'Jarda', v: 'Jardo', r: 'analytik a koordinátor', admin: true },
+};
+const KDO = [...Object.values(P).map(p => p.n), 'Personalista', 'Klíčoví pracovníci', 'Údržba'];
+const TICKET_KEYS = ['t', 'o', 'zj', 'p', 'l', 'prest', 'z', 'd', 'cit', 'k', 'dok', 'stav', 'kdo', 'pozn', 'termin', 'spl', 'hist', 'upr'];
+const ZAV = [['vysoka', 'Vysoká'], ['stredni', 'Střední'], ['nizka', 'Nízká']];
+const ZAVN = Object.fromEntries(ZAV), ZORD = { vysoka: 0, stredni: 1, nizka: 2 };
+const zTag = x => x.z && x.z !== 'stredni' ? `<span class="tag z-${x.z}" title="Závažnost">${x.z === 'vysoka' ? 'vysoká závažnost' : 'nízká závažnost'}</span>` : '';
+const todayIso = () => ymd(new Date());
+// Při přesunu do Hotovo se doplní datum plnění, při návratu se smaže.
+const setStav = (c, s) => { if (s === 'hotovo' && c.stav !== 'hotovo' && !c.spl) c.spl = todayIso(); if (s !== 'hotovo') c.spl = ''; c.stav = s; };
 
-const S = { t: {}, cfg: { doruceno: '2026-12-01' }, ready: false, view: 'board', flt: { p: '', o: '', kdo: '', q: '', x: '' } };
+const S = { t: {}, cfg: { doruceno: '2026-12-01' }, ready: false, view: 'board', flt: { p: '', o: '', kdo: '', z: '', q: '', x: '' } };
 let api = null;
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -211,11 +236,14 @@ const stepsDone = x => (x.k || []).filter(s => s.h).length;
 
 // ---------- filtry ----------
 const list = () => Object.entries(S.t).map(([id, x]) => ({ id, ...x })).sort((a, b) => a.id.localeCompare(b.id, 'cs', { numeric: true }));
+// Víc lidí u jednoho ticketu: „Helča, Dáša“.
+const kdoList = s => String(s || '').split(/\s*[,;+]\s*|\s+a\s+/).filter(Boolean);
 function passes(x, skip) {
   const f = S.flt;
   if (skip !== 'p' && f.p && x.p !== f.p) return false;
   if (f.o && x.o !== f.o) return false;
-  if (f.kdo && (f.kdo === '—' ? x.kdo : x.kdo !== f.kdo)) return false;
+  if (f.z && (x.z || 'stredni') !== f.z) return false;
+  if (f.kdo && (f.kdo === '—' ? x.kdo : !kdoList(x.kdo).includes(f.kdo))) return false;
   if (f.x === 'late' && !(x.stav !== 'hotovo' && due(x) && daysTo(due(x)) < 0)) return false;
   if (f.x === 'soon' && !(x.stav !== 'hotovo' && due(x) && daysTo(due(x)) >= 0 && daysTo(due(x)) <= 14)) return false;
   if (f.x === 'prest' && !(x.prest && x.stav !== 'hotovo')) return false;
@@ -236,6 +264,9 @@ function render() {
   const done = all.filter(x => x.stav === 'hotovo').length;
   $('#prog').innerHTML = all.length ? `<div class="bar"><i style="width:${Math.round(done / all.length * 100)}%"></i></div>${done} z ${all.length} hotovo` : '';
   $('#btn-set').hidden = false;
+  const u = P[ls.get(LS.user)];
+  $('#me').hidden = !u;
+  if (u) $('#me').innerHTML = `Dobrý den, <b>${esc(u.v)}</b>`;
   const m = $('#main');
   if (!all.length) {
     m.innerHTML = `<div class="empty"><h2>Zatím žádné tickety</h2><p class="muted">Nahrajte soubor s tickety (JSON) ze složky Inspekce MPSV 2026.</p><button class="primary" data-act="import">Nahrát tickety ze souboru</button></div>`;
@@ -248,7 +279,7 @@ function render() {
   const T = terms();
   const sum = (key, n, label, bad) => `<button class="sum ${bad && n ? 'bad' : ''} ${S.flt.x === key ? 'on' : ''}" data-x="${key}"><b>${n}</b><span>${label}</span></button>`;
   const os = [...new Set(all.map(x => x.o))].sort((a, b) => a.localeCompare(b, 'cs'));
-  const kdos = [...new Set([...KDO, ...all.map(x => x.kdo).filter(Boolean)])];
+  const kdos = [...new Set([...KDO, ...all.flatMap(x => kdoList(x.kdo))])];
   const pc = p => all.filter(x => passes(x, 'p') && x.p === p).length;
   const shown = all.filter(x => passes(x));
   m.innerHTML = `
@@ -266,6 +297,7 @@ function render() {
     </div>
     <span class="spacer"></span>
     <select id="f-o"><option value="">Všechny oblasti</option>${os.map(o => `<option ${S.flt.o === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>
+    <select id="f-z"><option value="">Každá závažnost</option>${ZAV.map(([k, v]) => `<option value="${k}" ${S.flt.z === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
     <select id="f-kdo"><option value="">Všichni</option><option value="—" ${S.flt.kdo === '—' ? 'selected' : ''}>Nikdo nepřidělen</option>${kdos.map(k => `<option ${S.flt.kdo === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select>
     <input type="search" id="f-q" placeholder="Hledat (text, ZJ 3.2…)" value="${esc(S.flt.q)}">
     <div class="seg"><button class="${S.view === 'board' ? 'on' : ''}" data-view="board">Nástěnka</button><button class="${S.view === 'list' ? 'on' : ''}" data-view="list">Seznam</button></div>
@@ -278,12 +310,12 @@ function card(x) {
   return `<a class="card p-${x.p}" href="#t/${x.id}" draggable="true" data-id="${x.id}">
     <div class="row1"><span class="id">${x.id}</span><span>${esc(x.o)}</span><span class="spacer"></span>${x.zj ? `<span>ZJ ${esc(x.zj)}</span>` : ''}</div>
     <div class="t">${esc(x.t)}</div>
-    <div class="row2">${dueTag(x)}${x.kdo ? `<span class="tag who">${esc(x.kdo)}</span>` : ''}${x.prest ? '<span class="tag prest" title="Riziko přestupku">přestupek</span>' : ''}${n ? `<span class="muted">${d}/${n}</span>` : ''}</div>
+    <div class="row2">${dueTag(x)}${zTag(x)}${x.kdo ? `<span class="tag who">${esc(x.kdo)}</span>` : ''}${x.prest ? '<span class="tag prest" title="Riziko přestupku">přestupek</span>' : ''}${n ? `<span class="muted">${d}/${n}</span>` : ''}</div>
     ${n ? `<div class="mini"><i style="width:${Math.round(d / n * 100)}%"></i></div>` : ''}
   </a>`;
 }
 function board(items) {
-  const byDue = (a, b) => (due(a)?.getTime() ?? 9e15) - (due(b)?.getTime() ?? 9e15) || a.id.localeCompare(b.id, 'cs', { numeric: true });
+  const byDue = (a, b) => (due(a)?.getTime() ?? 9e15) - (due(b)?.getTime() ?? 9e15) || (ZORD[a.z] ?? 1) - (ZORD[b.z] ?? 1) || a.id.localeCompare(b.id, 'cs', { numeric: true });
   return `<div class="board">${STAVY.map(([s, name]) => {
     const it = items.filter(x => (x.stav || 'novy') === s).sort(byDue);
     return `<section class="col" data-col="${s}"><h2><span>${name}</span><span>${it.length}</span></h2><div class="cards">${it.map(card).join('') || '<p class="muted" style="margin:6px">Nic</p>'}</div></section>`;
@@ -292,13 +324,13 @@ function board(items) {
 function table(items) {
   const groups = LHUTY_LIST;
   const stName = Object.fromEntries(STAVY);
-  return `<table class="list"><thead><tr><th>ID</th><th>Úkol</th><th class="hide-m">Oblast</th><th class="hide-m">ZJ</th><th>Lhůta</th><th>Odpovědný</th><th>Kroky</th><th>Stav</th></tr></thead><tbody>
+  return `<table class="list"><thead><tr><th>ID</th><th>Úkol</th><th class="hide-m">Oblast</th><th class="hide-m">ZJ</th><th>Lhůta</th><th>Závažnost</th><th>Odpovědný</th><th>Kroky</th><th>Stav</th><th class="hide-m">Splněno</th></tr></thead><tbody>
   ${groups.map(([g, name]) => {
     const it = items.filter(x => x.p === g);
     if (!it.length) return '';
-    return `<tr class="grp"><td colspan="8">${name} (${it.length})</td></tr>` + it.map(x => `<tr class="${x.stav}" data-open="${x.id}">
+    return `<tr class="grp"><td colspan="10">${name} (${it.length})</td></tr>` + it.map(x => `<tr class="${x.stav}" data-open="${x.id}">
       <td class="id">${x.id}</td><td>${esc(x.t)}${x.prest ? ' <span class="tag prest">přestupek</span>' : ''}</td><td class="hide-m">${esc(x.o)}</td><td class="hide-m">${esc(x.zj)}</td>
-      <td>${dueTag(x)}</td><td>${esc(x.kdo || '')}</td><td>${stepsDone(x)}/${(x.k || []).length}</td><td>${stName[x.stav || 'novy']}</td></tr>`).join('');
+      <td>${dueTag(x)}</td><td>${ZAVN[x.z] || 'Střední'}</td><td>${esc(x.kdo || '')}</td><td>${stepsDone(x)}/${(x.k || []).length}</td><td>${stName[x.stav || 'novy']}</td><td class="hide-m">${x.spl ? fmt(parse(x.spl)) : ''}</td></tr>`).join('');
   }).join('')}</tbody></table>`;
 }
 
@@ -314,9 +346,10 @@ function renderDetail() {
   const T = terms();
   box.innerHTML = `<div class="overlay" data-close="1"><div class="panel" role="dialog" aria-label="${esc(x.t)}">
     <div class="head"><div style="flex:1"><div class="muted"><span class="id" style="font-family:var(--f-mono);color:var(--accent)">${x.id}</span> · ${esc(x.o)}${x.zj ? ` · ZJ ${esc(x.zj)}` : ''}</div><h2>${esc(x.t)}</h2></div><button class="ghost" data-close="1" aria-label="Zavřít">✕</button></div>
-    <div class="meta">${dueTag(x)}<span class="tag">${LHUTY[x.p] || ''}</span>${x.prest ? '<span class="tag prest">riziko přestupku</span>' : ''}</div>
+    <div class="meta">${dueTag(x)}${zTag(x)}<span class="tag">${LHUTY[x.p] || ''}</span>${x.prest ? '<span class="tag prest">riziko přestupku</span>' : ''}</div>
     <div class="states">${STAVY.map(([s, n]) => `<button class="${(x.stav || 'novy') === s ? 'on ' + s : ''}" data-stav="${s}">${n}</button>`).join('')}</div>
     <h3>Co inspekce zjistila</h3><div class="box">${esc(x.d)}</div>
+    ${x.cit ? `<details class="cit"><summary>Text z protokolu</summary><div class="box">${esc(x.cit)}</div></details>` : ''}
     <h3>Kroky</h3>
     <ul class="steps">${(x.k || []).map((s, i) => `<li class="${s.h ? 'done' : ''}"><input type="checkbox" data-step="${i}" ${s.h ? 'checked' : ''} id="st${i}"><label for="st${i}"><span>${esc(s.t)}</span>${s.h && s.kdo ? ` <small class="muted">(${esc(s.kdo)}${s.kdy ? ', ' + fmt(new Date(s.kdy)) : ''})</small>` : ''}</label><button class="ghost del" data-delstep="${i}" title="Smazat krok">×</button></li>`).join('')}</ul>
     <form class="addstep" id="addstep"><input id="newstep" placeholder="Přidat krok"><button>Přidat</button></form>
@@ -324,6 +357,8 @@ function renderDetail() {
     <div class="fields">
       <label>Odpovídá<input id="d-kdo" list="kdo-list" value="${esc(x.kdo || '')}" placeholder="Kdo to má na starosti"><datalist id="kdo-list">${KDO.map(k => `<option value="${esc(k)}">`).join('')}</datalist></label>
       <label>Vlastní termín (jinak ${fmt(T[x.l]) || 'bez lhůty'})<input type="date" id="d-termin" value="${esc(x.termin || '')}"></label>
+      <label>Závažnost<select id="d-z">${ZAV.map(([k, v]) => `<option value="${k}" ${(x.z || 'stredni') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>Datum plnění<input type="date" id="d-spl" value="${esc(x.spl || '')}"></label>
     </div>
     <h3>Doklad pro zprávu o plnění</h3><div class="box">${esc(x.dok || '')}</div>
     <h3>Poznámky</h3><textarea id="d-pozn" placeholder="Co je hotovo, kde je doklad, co brzdí">${esc(x.pozn || '')}</textarea>
@@ -341,8 +376,11 @@ function renderSettings() {
     <input type="date" id="s-dor" value="${esc(S.cfg.doruceno || '')}">
     <p class="muted" style="margin-top:8px">Námitky do ${fmt(T.namitky)}, 30 dní do ${fmt(T['30'])}, 60 dní do ${fmt(T['60'])}, 120 dní do ${fmt(T['120'])}, zpráva o plnění do ${fmt(T.zprava)}.</p>
     <h3>Kdo jsem</h3>
-    <p class="muted">Jméno se zapisuje do historie změn.</p>
+    <p class="muted">Jméno se zapisuje do historie změn. Osobní odkaz ho nastaví sám.</p>
     <input id="s-me" value="${esc(ls.get(LS.me) || '')}" placeholder="Jméno">
+    ${isAdmin() ? `<h3>Osobní odkazy</h3>
+    <p class="muted">Každý uvidí po otevření svoje úkoly a do historie se zapíše jeho jméno. Odkazy obsahují klíč, posílejte je jen interně.</p>
+    <ul class="links">${Object.entries(P).map(([id, p]) => `<li><span><b>${esc(p.n)}</b> (${esc(p.r)})</span><button data-copy="${esc(personLink(id))}">Kopírovat odkaz</button></li>`).join('')}</ul>` : ''}
     <h3>Záloha</h3>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button data-act="export">Stáhnout zálohu (JSON)</button><button data-act="import">Nahrát tickety ze souboru</button><button data-act="print">Tisk seznamu</button></div>
     <p class="muted" style="margin-top:8px">Nahrání přepíše tickety se stejným ID, ostatní nechá být.</p>
@@ -351,6 +389,8 @@ function renderSettings() {
 
 // ---------- změny ----------
 const me = () => ls.get(LS.me) || '';
+const isAdmin = () => { const u = ls.get(LS.user); return !u || !!P[u]?.admin; };
+const personLink = id => `${location.origin}${location.pathname}#k=${encodeURIComponent(ls.get(LS.key) || '')}&u=${id}`;
 async function change(id, fn, co) {
   try {
     await api.ticket(id, cur => { fn(cur); if (co) { cur.hist = [...(cur.hist || []), { t: nowIso(), kdo: me(), co }].slice(-300); } });
@@ -365,7 +405,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.p !== undefined) { S.flt.p = b.dataset.p; saveFlt(); render(); return; }
   if (b.dataset.x !== undefined) { S.flt.x = S.flt.x === b.dataset.x ? '' : b.dataset.x; saveFlt(); render(); return; }
   if (b.dataset.view) { S.view = b.dataset.view; ls.set(LS.view, S.view); render(); return; }
-  if (b.dataset.stav) { const id = openId(), s = b.dataset.stav; const name = Object.fromEntries(STAVY)[s]; await change(id, c => { c.stav = s; }, `stav: ${name}`); return; }
+  if (b.dataset.stav) { const id = openId(), s = b.dataset.stav; const name = Object.fromEntries(STAVY)[s]; await change(id, c => { setStav(c, s); }, `stav: ${name}`); return; }
   if (b.dataset.delstep !== undefined) { const id = openId(), i = +b.dataset.delstep; const t = S.t[id].k[i]?.t; if (!confirmDel(t)) return; await change(id, c => { c.k.splice(i, 1); }, `smazán krok: ${t}`); return; }
   if (b.dataset.act === 'import') { $('#file').click(); return; }
   if (b.dataset.act === 'export') { exportJson(); return; }
@@ -381,11 +421,14 @@ document.addEventListener('change', async e => {
   }
   if (el.id === 'd-kdo') { const v = el.value.trim(); await change(id, c => { c.kdo = v; }, `odpovídá: ${v || 'nikdo'}`); return; }
   if (el.id === 'd-termin') { const v = el.value; await change(id, c => { c.termin = v; }, `termín: ${v ? fmt(parse(v)) : 'podle protokolu'}`); return; }
+  if (el.id === 'd-z') { const v = el.value; await change(id, c => { c.z = v; }, `závažnost: ${ZAVN[v]}`); return; }
+  if (el.id === 'd-spl') { const v = el.value; await change(id, c => { c.spl = v; if (v && c.stav !== 'hotovo') c.stav = 'hotovo'; }, `datum plnění: ${v ? fmt(parse(v)) : 'smazáno'}`); return; }
   if (el.id === 'd-pozn') { const v = el.value; await change(id, c => { c.pozn = v; }, 'upravena poznámka'); return; }
   if (el.id === 's-dor') { const v = el.value; try { await api.cfg({ doruceno: v }); toast('Uloženo'); } catch (err) { toast('Uložení se nepovedlo'); } return; }
   if (el.id === 's-me') { ls.set(LS.me, el.value.trim() || null); toast('Uloženo'); return; }
   if (el.id === 'f-o') { S.flt.o = el.value; saveFlt(); render(); return; }
   if (el.id === 'f-kdo') { S.flt.kdo = el.value; saveFlt(); render(); return; }
+  if (el.id === 'f-z') { S.flt.z = el.value; saveFlt(); render(); return; }
   if (el.id === 'file') { importFile(el.files[0]); el.value = ''; }
 });
 document.addEventListener('input', e => {
@@ -408,17 +451,21 @@ document.addEventListener('drop', async e => {
   const col = e.target.closest?.('.col'); if (!col) return;
   e.preventDefault(); col.classList.remove('drop');
   const id = e.dataTransfer.getData('text/plain'), s = col.dataset.col;
-  if (S.t[id] && (S.t[id].stav || 'novy') !== s) await change(id, c => { c.stav = s; }, `stav: ${Object.fromEntries(STAVY)[s]}`);
+  if (S.t[id] && (S.t[id].stav || 'novy') !== s) await change(id, c => { setStav(c, s); }, `stav: ${Object.fromEntries(STAVY)[s]}`);
 });
 $('#btn-set').addEventListener('click', () => { location.hash = 'nastaveni'; });
-window.addEventListener('hashchange', () => { if (/[#&]k=/.test(location.hash)) { location.reload(); return; } renderDetail(); });
+window.addEventListener('hashchange', () => { if (/[#&](k|u)=/.test(location.hash)) { location.reload(); return; } renderDetail(); });
+document.addEventListener('click', async e => {
+  const b = e.target.closest?.('button[data-copy]'); if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.copy); toast('Odkaz zkopírován'); } catch (_) { prompt('Zkopírujte odkaz', b.dataset.copy); }
+});
 
 // ---------- import a export ----------
 function cleanTicket(x) {
   const k = (x.k || []).map(s => typeof s === 'string' ? { t: s, h: false } : { t: String(s.t || ''), h: !!s.h, ...(s.kdo ? { kdo: s.kdo } : {}), ...(s.kdy ? { kdy: s.kdy } : {}) });
   return { t: String(x.t || ''), o: String(x.o || ''), zj: String(x.zj || ''), p: String(x.p || 'bez'), l: String(x.l || 'bez'), prest: !!x.prest,
-    d: String(x.d || ''), k, dok: String(x.dok || ''), stav: x.stav || 'novy', kdo: String(x.kdo || ''), pozn: String(x.pozn || ''),
-    termin: String(x.termin || ''), hist: Array.isArray(x.hist) ? x.hist : [], upr: nowIso() };
+    z: ZAVN[x.z] ? x.z : 'stredni', d: String(x.d || ''), cit: String(x.cit || ''), k, dok: String(x.dok || ''), stav: x.stav || 'novy', kdo: String(x.kdo || ''), pozn: String(x.pozn || ''),
+    termin: String(x.termin || ''), spl: String(x.spl || ''), hist: Array.isArray(x.hist) ? x.hist : [], upr: nowIso() };
 }
 async function importFile(f) {
   if (!f) return;
@@ -486,8 +533,14 @@ function showGate(msg) { $('#main').hidden = true; $('#gate').hidden = false; if
 $('#gate-form').addEventListener('submit', e => { e.preventDefault(); const k = $('#gate-key').value.trim(); if (k) { ls.set(LS.key, k); location.hash = ''; location.reload(); } });
 function start() {
   const params = new URLSearchParams(location.search);
-  const hk = /[#&]k=([^&]+)/.exec(location.hash);
-  if (hk) { ls.set(LS.key, decodeURIComponent(hk[1])); history.replaceState(null, '', location.pathname + location.search); }
+  const hk = /[#&]k=([^&]+)/.exec(location.hash), hu = /[#&]u=([a-z]+)/.exec(location.hash);
+  if (hk) ls.set(LS.key, decodeURIComponent(hk[1]));
+  if (hu && P[hu[1]]) {
+    const p = P[hu[1]];
+    ls.set(LS.user, hu[1]); ls.set(LS.me, p.n);
+    ls.set(LS.flt, JSON.stringify({ ...S.flt, kdo: p.admin ? '' : p.n }));
+  }
+  if (hk || hu) history.replaceState(null, '', location.pathname + location.search);
   S.view = ls.get(LS.view) || 'board';
   try { S.flt = { ...S.flt, ...(JSON.parse(ls.get(LS.flt)) || {}) }; } catch (_) {}
   $('#main').hidden = false;

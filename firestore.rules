@@ -105,7 +105,10 @@ service cloud.firestore {
       match /tickety/{id} {
         allow read, delete: if ws == inspKlic();
         allow create, update: if ws == inspKlic() && id.size() <= 10
-          && request.resource.data.keys().hasOnly(['t', 'o', 'zj', 'p', 'l', 'prest', 'd', 'k', 'dok', 'stav', 'kdo', 'pozn', 'termin', 'hist', 'upr'])
+          && request.resource.data.keys().hasOnly(['t', 'o', 'zj', 'p', 'l', 'prest', 'z', 'd', 'cit', 'k', 'dok', 'stav', 'kdo', 'pozn', 'termin', 'spl', 'hist', 'upr'])
+          && (!('z' in request.resource.data) || request.resource.data.z in ['vysoka', 'stredni', 'nizka'])
+          && (!('cit' in request.resource.data) || str(request.resource.data.cit, 15000))
+          && (!('spl' in request.resource.data) || str(request.resource.data.spl, 10))
           && str(request.resource.data.t, 200) && str(request.resource.data.o, 60) && str(request.resource.data.zj, 100)
           && str(request.resource.data.d, 3000) && str(request.resource.data.dok, 1000) && str(request.resource.data.kdo, 60)
           && str(request.resource.data.pozn, 5000) && str(request.resource.data.termin, 10) && str(request.resource.data.upr, 30)
