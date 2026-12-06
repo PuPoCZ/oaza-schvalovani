@@ -178,15 +178,15 @@ const LS = { key: 'oaza-insp-klic', demo: 'oaza-insp-demo', me: 'oaza-insp-kdo',
 const STAVY = [['novy', 'K řešení'], ['resi', 'Řeší se'], ['hotovo', 'Hotovo']];
 const LHUTY_LIST = [['hned', 'Hned'], ['30', '30 dní'], ['60', '60 dní'], ['120', '120 dní'], ['bez', 'Bez lhůty']];
 const LHUTY = Object.fromEntries(LHUTY_LIST);
-// Osobní odkazy: #k=KLÍČ&u=jitka|helca|dasa|bara|jarda
+// Osobní odkazy: #k=KLÍČ&u=jarda|jitka|dasa|bara|verca. Správa (nastavení, import, odkazy) jen v Jardově odkazu.
 const P = {
+  jarda: { n: 'Jarda', v: 'Jardo', r: 'analytik a koordinátor, správa', admin: true },
   jitka: { n: 'Jitka', v: 'Jitko', r: 'ředitelka' },
-  helca: { n: 'Helča', v: 'Helčo', r: 'vrchní sestra' },
   dasa: { n: 'Dáša', v: 'Dášo', r: 'sociální pracovnice' },
   bara: { n: 'Bára', v: 'Báro', r: 'provozní' },
-  jarda: { n: 'Jarda', v: 'Jardo', r: 'analytik a koordinátor', admin: true },
+  verca: { n: 'Verča', v: 'Verčo', r: 'lékařka' },
 };
-const KDO = [...Object.values(P).map(p => p.n), 'Personalista', 'Klíčoví pracovníci', 'Údržba'];
+const KDO = Object.values(P).map(p => p.n);
 const TICKET_KEYS = ['t', 'o', 'zj', 'p', 'l', 'prest', 'z', 'd', 'cit', 'k', 'dok', 'stav', 'kdo', 'pozn', 'termin', 'spl', 'hist', 'upr'];
 const ZAV = [['vysoka', 'Vysoká'], ['stredni', 'Střední'], ['nizka', 'Nízká']];
 const ZAVN = Object.fromEntries(ZAV), ZORD = { vysoka: 0, stredni: 1, nizka: 2 };
@@ -263,13 +263,13 @@ function render() {
   const all = list();
   const done = all.filter(x => x.stav === 'hotovo').length;
   $('#prog').innerHTML = all.length ? `<div class="bar"><i style="width:${Math.round(done / all.length * 100)}%"></i></div>${done} z ${all.length} hotovo` : '';
-  $('#btn-set').hidden = false;
+  $('#btn-set').hidden = !isAdmin();
   const u = P[ls.get(LS.user)];
   $('#me').hidden = !u;
   if (u) $('#me').innerHTML = `Dobrý den, <b>${esc(u.v)}</b>`;
   const m = $('#main');
   if (!all.length) {
-    m.innerHTML = `<div class="empty"><h2>Zatím žádné tickety</h2><p class="muted">Nahrajte soubor s tickety (JSON) ze složky Inspekce MPSV 2026.</p><button class="primary" data-act="import">Nahrát tickety ze souboru</button></div>`;
+    m.innerHTML = `<div class="empty"><h2>Zatím žádné tickety</h2>${isAdmin() ? '<p class="muted">Nahrajte soubor s tickety (JSON) ze složky Inspekce MPSV 2026.</p><button class="primary" data-act="import">Nahrát tickety ze souboru</button>' : ''}</div>`;
     renderDetail(); return;
   }
   const open = all.filter(x => x.stav !== 'hotovo');
@@ -338,7 +338,7 @@ function table(items) {
 const openId = () => (/^#t\/([A-Za-z0-9-]+)/.exec(location.hash) || [])[1];
 function renderDetail() {
   const id = openId(), box = $('#detail');
-  if (location.hash === '#nastaveni') return renderSettings();
+  if (location.hash === '#nastaveni' && isAdmin()) return renderSettings();
   if (!id || !S.t[id]) { box.innerHTML = ''; document.body.style.overflow = ''; return; }
   const x = { id, ...S.t[id] };
   const focus = document.activeElement?.id;
@@ -389,7 +389,7 @@ function renderSettings() {
 
 // ---------- změny ----------
 const me = () => ls.get(LS.me) || '';
-const isAdmin = () => { const u = ls.get(LS.user); return !u || !!P[u]?.admin; };
+const isAdmin = () => !!P[ls.get(LS.user)]?.admin;
 const personLink = id => `${location.origin}${location.pathname}#k=${encodeURIComponent(ls.get(LS.key) || '')}&u=${id}`;
 async function change(id, fn, co) {
   try {
@@ -529,7 +529,7 @@ function connectLocal() {
 }
 
 // ---------- přístup ----------
-function showGate(msg) { $('#main').hidden = true; $('#gate').hidden = false; if (msg) $('#gate-msg').textContent = msg; }
+function showGate(msg, noForm) { $('#main').hidden = true; $('#gate').hidden = false; $('#gate-form').hidden = !!noForm; if (msg) $('#gate-msg').textContent = msg; }
 $('#gate-form').addEventListener('submit', e => { e.preventDefault(); const k = $('#gate-key').value.trim(); if (k) { ls.set(LS.key, k); location.hash = ''; location.reload(); } });
 function start() {
   const params = new URLSearchParams(location.search);
@@ -543,6 +543,8 @@ function start() {
   if (hk || hu) history.replaceState(null, '', location.pathname + location.search);
   S.view = ls.get(LS.view) || 'board';
   try { S.flt = { ...S.flt, ...(JSON.parse(ls.get(LS.flt)) || {}) }; } catch (_) {}
+  // Bez osobního odkazu se appka neotevře, každý má svůj (správa jen u Jardy).
+  if (!P[ls.get(LS.user)]) return showGate('Otevřete prosím svůj osobní odkaz. Pokud ho nemáte, napište Jardovi.', true);
   $('#main').hidden = false;
   if (params.has('demo')) return connectLocal();
   const key = ls.get(LS.key);
