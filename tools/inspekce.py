@@ -7,7 +7,8 @@ Tickety jsou jen v databázi (texty jsou citlivé, do repozitáře nepatří). J
   inspekce.py stav [--kdo JMENO] [--vse]      otevřené tickety podle lhůty
   inspekce.py detail ID                        jeden ticket jako JSON
   inspekce.py nastav ID [--stav novy|resi|hotovo] [--kdo JMENO] [--termin RRRR-MM-DD] [--pozn TEXT]
-                     [--z vysoka|stredni|nizka] [--spl RRRR-MM-DD]   závažnost a datum plnění
+                     [--z vysoka|stredni|nizka] [--spl RRRR-MM-DD] [--vyj TEXT]   závažnost, datum plnění, ve kterém vyjádření
+  inspekce.py komentar ID TEXT                 přidá komentář (jméno z --jmeno)
   inspekce.py krok ID N [--ne]                 odškrtne krok N (od 1), --ne ho vrátí
   inspekce.py doruceno RRRR-MM-DD              datum doručení protokolu (z něj se počítají lhůty)
   inspekce.py nahraj SOUBOR                    nahraje tickety z JSON (stejné ID přepíše)
@@ -20,9 +21,10 @@ from datetime import datetime, timezone
 API_KEY = 'AIzaSyDowhduH6_0zkbfVn_VDKVS3Ztz6XJqjto'
 BASE = 'https://firestore.googleapis.com/v1/projects/oaza-luzka/databases/(default)/documents'
 ROOT = 'oaza_inspekce'
-KEYS = ['t', 'o', 'zj', 'p', 'l', 'prest', 'z', 'd', 'cit', 'k', 'dok', 'stav', 'kdo', 'pozn', 'termin', 'spl', 'hist', 'upr']
+KEYS = ['t', 'o', 'zj', 'p', 'l', 'prest', 'z', 'd', 'cit', 'k', 'dok', 'stav', 'kdo', 'pozn', 'kom', 'termin', 'spl', 'vyj', 'hist', 'upr']
 ZAV = {'vysoka': 'vysoká', 'stredni': 'střední', 'nizka': 'nízká'}
-STAVY = {'novy': 'K řešení', 'resi': 'Řeší se', 'hotovo': 'Hotovo'}
+STAVY = {'novy': 'K řešení', 'resi': 'Řeší se', 'hotovo': 'Hotovo', 'vyjadreno': 'Vyjádřeno'}
+DONE = ('hotovo', 'vyjadreno')
 PORADI = ['hned', '30', '60', '120', 'bez']
 
 
@@ -93,14 +95,14 @@ def clean(x):
     kroky = [{'t': s, 'h': False} if isinstance(s, str) else {kk: vv for kk, vv in s.items() if kk in ('t', 'h', 'kdo', 'kdy')} for s in x.get('k', [])]
     return {'t': x.get('t', ''), 'o': x.get('o', ''), 'zj': x.get('zj', ''), 'p': x.get('p', 'bez'), 'l': x.get('l', 'bez'),
             'prest': bool(x.get('prest')), 'z': x.get('z') if x.get('z') in ZAV else 'stredni', 'd': x.get('d', ''), 'cit': x.get('cit', ''),
-            'k': kroky, 'dok': x.get('dok', ''), 'stav': x.get('stav') or 'novy', 'kdo': x.get('kdo', ''), 'pozn': x.get('pozn', ''),
+            'k': kroky, 'dok': x.get('dok', ''), 'stav': x.get('stav') or 'novy', 'kdo': x.get('kdo', ''), 'pozn': x.get('pozn', ''), 'kom': x.get('kom') or [], 'vyj': x.get('vyj', ''),
             'termin': x.get('termin', ''), 'spl': x.get('spl', ''), 'hist': x.get('hist') or [], 'upr': now()}
 
 
 def set_stav(c, s):
     # Při přesunu do Hotovo se doplní datum plnění, při návratu se smaže (stejně jako v appce).
-    if s == 'hotovo' and c['stav'] != 'hotovo' and not c['spl']: c['spl'] = now()[:10]
-    if s != 'hotovo': c['spl'] = ''
+    if s in DONE and not c['spl']: c['spl'] = now()[:10]
+    if s not in DONE: c['spl'] = ''
     c['stav'] = s
 
 
@@ -125,7 +127,8 @@ def main():
     s = sub.add_parser('stav'); s.add_argument('--kdo'); s.add_argument('--vse', action='store_true')
     s = sub.add_parser('detail'); s.add_argument('id')
     s = sub.add_parser('nastav'); s.add_argument('id'); s.add_argument('--stav', choices=list(STAVY)); s.add_argument('--kdo')
-    s.add_argument('--termin'); s.add_argument('--pozn'); s.add_argument('--z', choices=list(ZAV)); s.add_argument('--spl')
+    s.add_argument('--termin'); s.add_argument('--pozn'); s.add_argument('--z', choices=list(ZAV)); s.add_argument('--spl'); s.add_argument('--vyj')
+    s = sub.add_parser('komentar'); s.add_argument('id'); s.add_argument('text')
     s = sub.add_parser('dopln'); s.add_argument('soubor'); s.add_argument('--pole', required=True)
     s = sub.add_parser('krok'); s.add_argument('id'); s.add_argument('n', type=int); s.add_argument('--ne', action='store_true')
     s = sub.add_parser('doruceno'); s.add_argument('datum')
@@ -138,10 +141,10 @@ def main():
         t = load_all(k)
         cfg = req('GET', f'{ROOT}/{k}') or {}
         dor = dec(cfg['fields']['doruceno']) if cfg.get('fields', {}).get('doruceno') else '?'
-        hot = sum(1 for x in t.values() if x.get('stav') == 'hotovo')
+        hot = sum(1 for x in t.values() if x.get('stav') in DONE)
         print(f'Doručení protokolu {dor}. Hotovo {hot} z {len(t)}.')
         for p in PORADI:
-            rows = [(i, x) for i, x in sorted(t.items()) if x.get('p') == p and (a.vse or x.get('stav') != 'hotovo') and (not a.kdo or a.kdo in [s.strip() for s in (x.get('kdo') or '').replace(';', ',').split(',')])]
+            rows = [(i, x) for i, x in sorted(t.items()) if x.get('p') == p and (a.vse or x.get('stav') not in DONE) and (not a.kdo or a.kdo in [s.strip() for s in (x.get('kdo') or '').replace(';', ',').split(',')])]
             if not rows: continue
             print(f'\n{p}:')
             for i, x in rows:
@@ -157,6 +160,7 @@ def main():
             if a.stav: set_stav(c, a.stav); zm.append('stav: ' + STAVY[a.stav])
             if a.z: c['z'] = a.z; zm.append('závažnost: ' + ZAV[a.z])
             if a.spl is not None: c['spl'] = a.spl; zm.append('datum plnění: ' + (a.spl or 'smazáno'))
+            if a.vyj is not None: c['vyj'] = a.vyj; zm.append('ve vyjádření: ' + (a.vyj or 'nic'))
             if a.kdo is not None: c['kdo'] = a.kdo; zm.append('odpovídá: ' + (a.kdo or 'nikdo'))
             if a.termin is not None: c['termin'] = a.termin; zm.append('termín: ' + (a.termin or 'podle protokolu'))
             if a.pozn is not None: c['pozn'] = a.pozn; zm.append('upravena poznámka')
@@ -184,6 +188,9 @@ def main():
         if isinstance(data, dict) and data.get('doruceno'):
             req('PATCH', f'{ROOT}/{k}', {'fields': {'doruceno': enc(data['doruceno']), 'upr': enc(now())}})
         print(f'Nahráno {len(arr)} ticketů.')
+    elif a.cmd == 'komentar':
+        update(k, a.id, lambda c: c.update({'kom': (c['kom'] + [{'t': now(), 'kdo': a.jmeno, 'x': a.text[:2000]}])[-200:]}), 'komentář', a.jmeno)
+        print('Uloženo.')
     elif a.cmd == 'dopln':
         pole = [f for f in a.pole.split(',') if f in KEYS and f not in ('stav', 'hist', 'upr', 'k', 'kdo', 'pozn', 'spl')]
         data = json.load(open(a.soubor, encoding='utf-8'))
