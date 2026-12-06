@@ -92,5 +92,30 @@ service cloud.firestore {
           && str(request.resource.data.upr, 30);
       }
     }
+
+    // Nápravy po inspekci MPSV 2026: data jsou jen pod tajným klíčem z odkazu.
+    function inspKlic() { return "KLIC"; }
+
+    match /oaza_inspekce/{ws} {
+      allow read: if ws == inspKlic();
+      allow create, update: if ws == inspKlic()
+        && request.resource.data.keys().hasOnly(['doruceno', 'upr'])
+        && str(request.resource.data.doruceno, 10) && str(request.resource.data.upr, 30);
+
+      match /tickety/{id} {
+        allow read, delete: if ws == inspKlic();
+        allow create, update: if ws == inspKlic() && id.size() <= 10
+          && request.resource.data.keys().hasOnly(['t', 'o', 'zj', 'p', 'l', 'prest', 'd', 'k', 'dok', 'stav', 'kdo', 'pozn', 'termin', 'hist', 'upr'])
+          && str(request.resource.data.t, 200) && str(request.resource.data.o, 60) && str(request.resource.data.zj, 100)
+          && str(request.resource.data.d, 3000) && str(request.resource.data.dok, 1000) && str(request.resource.data.kdo, 60)
+          && str(request.resource.data.pozn, 5000) && str(request.resource.data.termin, 10) && str(request.resource.data.upr, 30)
+          && request.resource.data.p in ['hned', '30', '60', '120', 'bez']
+          && request.resource.data.l in ['30', '60', '120', 'bez', 'namitky', 'zprava']
+          && request.resource.data.prest is bool
+          && request.resource.data.stav in ['novy', 'resi', 'hotovo']
+          && request.resource.data.k is list && request.resource.data.k.size() <= 40
+          && request.resource.data.hist is list && request.resource.data.hist.size() <= 300;
+      }
+    }
   }
 }
