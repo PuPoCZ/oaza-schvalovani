@@ -394,7 +394,7 @@ function renderSettings() {
     <p class="muted">Jméno se zapisuje do historie změn. Osobní odkaz ho nastaví sám.</p>
     <input id="s-me" value="${esc(ls.get(LS.me) || '')}" placeholder="Jméno">
     ${isAdmin() ? `<h3>Osobní odkazy</h3>
-    <p class="muted">Každý uvidí po otevření svoje úkoly a do historie se zapíše jeho jméno. Odkazy obsahují klíč, posílejte je jen interně.</p>
+    <p class="muted">Každý uvidí všechny tickety, filtr „Všichni“ si může přepnout na sebe. Do historie a komentářů se zapíše jeho jméno. Odkazy obsahují klíč, posílejte je jen interně.</p>
     <ul class="links">${Object.entries(P).map(([id, p]) => `<li><span><b>${esc(p.n)}</b> (${esc(p.r)})</span><button data-copy="${esc(personLink(id))}">Kopírovat odkaz</button></li>`).join('')}</ul>` : ''}
     <h3>Záloha</h3>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button data-act="export">Stáhnout zálohu (JSON)</button><button data-act="import">Nahrát tickety ze souboru</button><button data-act="print">Tisk seznamu</button></div>
@@ -562,7 +562,7 @@ function start() {
   if (hu && P[hu[1]]) {
     const p = P[hu[1]];
     ls.set(LS.user, hu[1]); ls.set(LS.me, p.n);
-    ls.set(LS.flt, JSON.stringify({ ...S.flt, kdo: p.admin ? '' : p.n }));
+    ls.set(LS.flt, JSON.stringify({ ...S.flt, kdo: '' })); // všichni vidí všechno, filtr na sebe si zapne sám
   }
   if (hk || hu) history.replaceState(null, '', location.pathname + location.search);
   S.view = ls.get(LS.view) || 'board';
